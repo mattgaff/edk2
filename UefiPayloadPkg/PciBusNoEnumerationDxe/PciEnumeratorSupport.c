@@ -397,6 +397,44 @@ Returns:
       PciIoDevice->PciRootBridgeIo,
       PciIoDevice
       );
+
+    //
+    // If the bootloader did not supply option ROM data for this device, attempt
+    // to load it directly from the ROM BAR.  On coreboot, the ROM BAR is part
+    // of the PCI bridge MMIO window and can safely be enabled when present.
+    //
+    if (PciIoDevice->RomSize == 0 && !IS_CARDBUS_BRIDGE (Pci)) {
+      UINT32  RomBarSaved;
+      UINT8   RomBarIndex;
+      UINT64  RomBarAddr;
+
+      RomBarIndex = IS_PCI_BRIDGE (&PciIoDevice->Pci) ? PCI_BRIDGE_ROMBAR : PCI_EXPANSION_ROM_BASE;
+      RomBarAddr  = EFI_PCI_ADDRESS (
+                      PciIoDevice->BusNumber,
+                      PciIoDevice->DeviceNumber,
+                      PciIoDevice->FunctionNumber,
+                      RomBarIndex
+                      );
+
+      //
+      // Save the coreboot-assigned ROM BAR address before GetOpRomInfo
+      // overwrites the register with a size probe value.
+      //
+      PciIoDevice->PciRootBridgeIo->Pci.Read (
+                                           PciIoDevice->PciRootBridgeIo,
+                                           EfiPciWidthUint32,
+                                           RomBarAddr,
+                                           1,
+                                           &RomBarSaved
+                                           );
+
+      GetOpRomInfo (PciIoDevice);
+
+      if (PciIoDevice->RomSize > 0 && (RomBarSaved & 0xFFFFF800) != 0) {
+        LoadOpRomImage (PciIoDevice, (UINT64)(RomBarSaved & 0xFFFFF800));
+        ProcessOpRomImage (PciIoDevice);
+      }
+    }
   }
 
  
